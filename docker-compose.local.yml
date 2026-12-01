@@ -16,5 +16,5 @@ services:
       - /app/node_modules
       - /app/.next
     # Use dev server for local development instead of production start
-    command: npm run dev
+    command: pnpm dev
     restart: unless-stopped

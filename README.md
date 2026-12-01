@@ -30,17 +30,17 @@ Dedicated Next.js 15 web application for Employers, Recruiters, and Hiring Manag
 
 ### 1. Install Dependencies
 ```bash
-npm install
+pnpm install
 ```
 
 ### 2. Start Dev Server
 ```bash
-npm run dev
+pnpm dev
 ```
 Open [http://localhost:3002](http://localhost:3002) in your browser.
 
 ### 3. Build for Production
 ```bash
-npm run build
-npm run start
+pnpm build
+pnpm start
 ```
