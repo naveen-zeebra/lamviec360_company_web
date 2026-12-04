@@ -7,6 +7,7 @@ import StatusBadge from "../../../../components/company/StatusBadge";
 import {
   FIXED_PIPELINE_STAGES,
   getScoreBadgeClass,
+  isStageOptionDisabled,
   maskValue,
 } from "./CandidatesConstants";
 
@@ -357,7 +358,11 @@ export default function CandidatesTableView({
                             className="rounded-lg border border-line bg-card px-2.5 py-1 text-xs font-semibold text-ink shadow-xs focus:border-brand focus:outline-none"
                           >
                             {displayStages.map((s) => (
-                              <option key={s} value={s}>
+                              <option
+                                key={s}
+                                value={s}
+                                disabled={isStageOptionDisabled(c.stage, s)}
+                              >
                                 {t(lang, s)}
                               </option>
                             ))}

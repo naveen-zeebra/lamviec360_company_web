@@ -400,3 +400,41 @@ export function getResumeFileInfo(candidate) {
   };
 }
 
+export const PROGRESSIVE_STAGE_RANK = {
+  applied: 0,
+  screening: 1,
+  reviewing: 1,
+  "under review": 1,
+  under_review: 1,
+  "phone screening": 2,
+  phone_screening: 2,
+  shortlisted: 3,
+  interview: 4,
+  interviewing: 4,
+  "interview scheduled": 4,
+  interview_scheduled: 4,
+  offer: 5,
+  "offer sent": 5,
+  offer_sent: 5,
+  hired: 6,
+  "post-hire tracking": 7,
+  post_hire_tracking: 7,
+};
+
+export function getStageRank(stage) {
+  if (!stage) return null;
+  const norm = String(stage).trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(PROGRESSIVE_STAGE_RANK, norm)
+    ? PROGRESSIVE_STAGE_RANK[norm]
+    : null;
+}
+
+export function isStageOptionDisabled(currentStage, targetStage) {
+  const currentRank = getStageRank(currentStage);
+  const targetRank = getStageRank(targetStage);
+  if (currentRank === null || currentRank < 5 || targetRank === null) {
+    return false;
+  }
+  return targetRank < currentRank;
+}
+

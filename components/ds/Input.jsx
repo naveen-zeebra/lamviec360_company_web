@@ -21,8 +21,9 @@ export default function Input({
       {label && <label className="text-sm font-semibold text-ink">{label}</label>}
       <div
         className={[
-          "flex items-center gap-2 rounded-md border-[1.5px] bg-card transition-shadow",
+          "flex items-center gap-2 rounded-md border-[1.5px] transition-shadow",
           size === "sm" ? "px-3 py-2" : "px-3.5 py-[11px]",
+          rest.disabled ? "bg-sunken/70 opacity-65 cursor-not-allowed" : "bg-card",
           error ? "border-danger" : focused ? "border-line-brand ring-[3px] ring-blue-100" : "border-line",
         ].join(" ")}
       >
@@ -41,7 +42,10 @@ export default function Input({
             onBlur?.(e);
             rest.onBlur?.(e);
           }}
-          className="flex-1 border-none bg-transparent font-body text-base text-ink outline-none"
+          className={[
+            "flex-1 border-none bg-transparent font-body text-base text-ink outline-none",
+            rest.disabled ? "cursor-not-allowed text-muted" : "",
+          ].join(" ")}
           {...rest}
         />
         {iconRight && (

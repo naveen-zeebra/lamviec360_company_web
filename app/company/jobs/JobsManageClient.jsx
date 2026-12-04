@@ -169,7 +169,7 @@ export default function JobsManageClient() {
                         <span className="text-muted">0</span>
                       )}
                     </td>
-                    <td className={td}>{j.deadline || "—"}</td>
+                    <td className={td}>{j.deadline || t(lang, "Open until closed")}</td>
                     <td className={td}>
                       <StatusBadge kind="job" value={j.status} lang={lang} />
                     </td>
@@ -352,7 +352,7 @@ export default function JobsManageClient() {
               </div>
               <div>
                 <div className="text-muted font-medium mb-0.5">{t(lang, "Application Deadline")}</div>
-                <div className="font-semibold text-ink">{viewingJob.deadline || "—"}</div>
+                <div className="font-semibold text-ink">{viewingJob.deadline || t(lang, "Open until closed")}</div>
               </div>
               <div>
                 <div className="text-muted font-medium mb-0.5">{t(lang, "Applicants")}</div>
@@ -508,6 +508,11 @@ export default function JobsManageClient() {
                           </span>
                         </div>
                       </div>
+                      {q.type === "number" && (q.maxValue !== undefined && q.maxValue !== null && String(q.maxValue) !== "" || q.max_value !== undefined && q.max_value !== null && String(q.max_value) !== "") && (
+                        <div className="mt-1 text-[11px] font-semibold text-brand">
+                          {t(lang, "Acceptable Range")}: {q.minValue ?? q.min_value ?? 0} – {q.maxValue ?? q.max_value} {q.unit || ""}
+                        </div>
+                      )}
                       {q.type === "choice" && q.options && q.options.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-1.5 pl-3">
                           {q.options.map((opt, oIdx) => (

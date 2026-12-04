@@ -806,72 +806,53 @@ function TeamMembersInner() {
             <div className="rounded-xl border border-line bg-slate-50 p-4 text-ink">
               <div className="bg-white rounded-xl border border-line shadow-sm overflow-hidden">
                 {/* Email Header */}
-                <div className="bg-[#0f172a] p-5 text-center text-white">
-                  <div className="text-lg font-extrabold text-[#3b82f6] tracking-tight">
+                <div className="px-7 pt-6 pb-4 border-b border-line">
+                  <div className="text-xl font-extrabold text-blue-600 tracking-tight">
                     LàmViệc360
                   </div>
-                  <span className="text-[11px] text-white/70 block mt-0.5">
-                    {company.name || "Employer Workspace"}
-                  </span>
                 </div>
 
                 {/* Email Body */}
-                <div className="p-6">
-                  <span className="inline-block rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-bold text-blue-700 mb-3">
-                    &#128101; Workspace Team Invitation
-                  </span>
-                  <h3 className="text-lg font-bold text-ink mb-2">Hello,</h3>
-                  <p className="text-sm text-muted leading-relaxed mb-3">
-                    <strong>{currentAuth.name || "A workspace administrator"}</strong> has invited you to collaborate in the <strong>{company.name || "Employer Organization"}</strong> hiring team on <strong>LàmViệc360</strong>.
-                  </p>
+                <div className="p-7">
+                  <h3 className="text-lg font-bold text-ink mb-3">Team Invitation</h3>
                   <p className="text-sm text-muted leading-relaxed mb-4">
-                    You have been assigned the <strong>{inviteForm.role}</strong> role, granting you access to manage hiring pipelines and job applications.
+                    Hello,
+                    <br />
+                    <br />
+                    <strong className="text-ink">{currentAuth.name || "A workspace administrator"}</strong> has invited you to join{" "}
+                    <strong className="text-ink">{company.name || "Employer Organization"}</strong> on LàmViệc360 as{" "}
+                    <strong className="text-ink">{inviteForm.role}</strong>.
                   </p>
 
                   {inviteForm.message && (
-                    <div className="my-4 rounded-lg border-l-4 border-blue-500 bg-slate-100 p-3.5 text-xs text-slate-800 italic">
-                      "{inviteForm.message}"
-                      <span className="block text-[11px] font-semibold text-slate-500 mt-1 not-italic">
-                        — {currentAuth.name || "Administrator"}
-                      </span>
+                    <div className="my-4 rounded border-l-[3px] border-blue-600 bg-slate-50 px-4 py-3 text-sm text-slate-700 italic">
+                      &ldquo;{inviteForm.message}&rdquo;
                     </div>
                   )}
 
                   {/* CTA */}
                   <div className="my-6 text-center">
-                    <span className="inline-block rounded-lg bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-md cursor-default">
-                      Accept Invitation & Join Team &rarr;
+                    <span className="inline-block rounded-lg bg-blue-600 px-7 py-3 text-[15px] font-bold text-white cursor-default">
+                      Accept Invitation
                     </span>
                   </div>
 
-                  {/* 72h Alert */}
-                  <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 leading-relaxed mb-4 flex items-start gap-2">
-                    <Icon name="clock" size={15} className="text-amber-600 shrink-0 mt-0.5" />
-                    <span>
-                      <strong>72-Hour Security Expiration:</strong> This invitation token is unique and will expire in 72 hours.
-                    </span>
-                  </div>
-
-                  {/* Steps */}
-                  <div className="rounded-lg border border-line bg-slate-50 p-4 text-xs text-muted mb-4">
-                    <strong className="block text-ink font-bold mb-2">
-                      Quick instructions to get started:
-                    </strong>
-                    <ol className="list-decimal pl-4 space-y-1">
-                      <li>Click the Accept Invitation button to open the secure activation portal.</li>
-                      <li>Set up your password and confirm your profile details.</li>
-                      <li>Sign in to your hiring workspace and start collaborating.</li>
-                    </ol>
-                  </div>
-
-                  <p className="text-[11px] text-faint">
-                    Need assistance? Contact support at support@lamviec360.vn.
+                  <p className="text-xs text-slate-500 mb-4">
+                    This invitation expires in <strong className="text-slate-700">72 hours</strong>.
                   </p>
+
+                  <div className="pt-3.5 border-t border-line text-xs text-slate-500 leading-relaxed">
+                    If the button above does not open, copy and paste this link into your browser:
+                    <br />
+                    <span className="text-blue-600 underline break-all">
+                      {`${typeof window !== "undefined" ? window.location.origin : "http://localhost:3002"}/employee-activation?token=...`}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Email Footer */}
-                <div className="border-t border-line bg-slate-50 p-4 text-center text-[11px] text-faint leading-relaxed">
-                  Security Notice: If you did not expect this invitation, you can safely ignore this email. No account will be activated without your confirmation.
+                <div className="border-t border-line bg-slate-50 px-7 py-4 text-xs text-faint leading-relaxed">
+                  Need help? Contact support@lamviec360.vn. If you did not expect this email, you can ignore it.
                 </div>
               </div>
             </div>

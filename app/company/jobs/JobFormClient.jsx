@@ -33,6 +33,9 @@ const QUESTION_TEMPLATES = [
     type: "number",
     required: true,
     options: [],
+    minValue: 0,
+    maxValue: "",
+    unit: "years",
   },
   {
     label: "On-site / Hybrid Availability",
@@ -43,8 +46,18 @@ const QUESTION_TEMPLATES = [
   },
   {
     label: "Notice Period",
-    question: "What is your earliest possible start date or notice period (in days)?",
+    question: "What is your notice period (in days)?",
     type: "number",
+    required: false,
+    options: [],
+    minValue: 0,
+    maxValue: 30,
+    unit: "days",
+  },
+  {
+    label: "Earliest Start Date",
+    question: "What is your earliest possible start date?",
+    type: "date",
     required: false,
     options: [],
   },
@@ -55,6 +68,17 @@ const QUESTION_TEMPLATES = [
     required: false,
     options: ["High School", "Associate Degree", "Bachelor's Degree", "Master's Degree or PhD"],
   },
+];
+
+
+const NOTICE_PERIOD_PRESET_OPTIONS = [
+  { label: "Immediate (0 days)", days: 0 },
+  { label: "7 days", days: 7 },
+  { label: "15 days", days: 15 },
+  { label: "30 days", days: 30 },
+  { label: "45 days", days: 45 },
+  { label: "60 days", days: 60 },
+  { label: "90 days", days: 90 },
 ];
 
 
@@ -233,6 +257,8 @@ function calculateCompletion(f) {
 function normalizeJobData(data) {
   if (!data) return EMPTY;
   const deadlineVal = data.deadline ? String(data.deadline).slice(0, 10) : (data.expires_at ? String(data.expires_at).slice(0, 10) : "");
+  const isOpenUntilClosed =
+    typeof data.openUntilClosed === "boolean" ? data.openUntilClosed : !deadlineVal;
   return {
     ...EMPTY,
     ...data,
@@ -247,8 +273,8 @@ function normalizeJobData(data) {
     vacancies: data.vacancies !== undefined && data.vacancies !== null ? String(data.vacancies) : "1",
     education: data.education || "Bachelor's Degree",
     experience: data.experience || data.experience_level || "",
-    deadline: deadlineVal || getDefaultDeadline(),
-    openUntilClosed: !deadlineVal,
+    deadline: isOpenUntilClosed ? "" : (deadlineVal || getDefaultDeadline()),
+    openUntilClosed: isOpenUntilClosed,
     skills: Array.isArray(data.skills)
       ? data.skills
       : (typeof data.required_skills === "string" ? data.required_skills.split(",").map((s) => s.trim()).filter(Boolean) : []),
@@ -411,11 +437,14 @@ function JobForm({ mode, jobId }) {
       .min(200, (param) => lang === "VN" || lang === "VI"
         ? `Mô tả công việc phải có ít nhất 200 ký tự (hiện có ${param.value?.length || 0} ký tự).`
         : `Job description must be at least 200 characters (currently ${param.value?.length || 0} characters).`),
-    deadline: Yup.string().when("openUntilClosed", {
-      is: false,
-      then: (schema) => schema.required(t(lang, "Please set an application deadline or check 'Open until manually closed'.")),
-      otherwise: (schema) => schema.notRequired(),
-    }),
+    deadline: Yup.string()
+      .nullable()
+      .when("openUntilClosed", {
+        is: (val) => !val,
+        then: (schema) =>
+          schema.required(t(lang, "Please set an application deadline or check 'Open until manually closed'.")),
+        otherwise: (schema) => schema.nullable().notRequired(),
+      }),
     salaryMin: Yup.mixed()
       .test("salary-min-valid", t(lang, "Minimum salary cannot be negative."), function (val) {
         if (this.parent.negotiable || val === "" || val === undefined || val === null) return true;
@@ -639,6 +668,9 @@ function JobForm({ mode, jobId }) {
           type: template.type,
           required: Boolean(template.required),
           options: Array.isArray(template.options) ? [...template.options] : [],
+          ...(template.minValue !== undefined ? { minValue: template.minValue, min_value: template.minValue } : {}),
+          ...(template.maxValue !== undefined ? { maxValue: template.maxValue, max_value: template.maxValue } : {}),
+          ...(template.unit ? { unit: template.unit } : {}),
         }
       : {
           id: "q_" + Date.now() + "_" + Math.random().toString(36).substring(2, 7),
@@ -727,6 +759,25 @@ function JobForm({ mode, jobId }) {
       }
       return;
     }
+    // Validate screening question min/max bounds
+    for (const q of form.questions || []) {
+      const label = q.question || "Screening Question";
+      if (q.type === "number") {
+        const rawMin = q.minValue ?? q.min_value;
+        const rawMax = q.maxValue ?? q.max_value;
+        const hasMin = rawMin !== undefined && rawMin !== null && String(rawMin).trim() !== "";
+        const hasMax = rawMax !== undefined && rawMax !== null && String(rawMax).trim() !== "";
+        if (hasMax && Number(rawMax) < 0) {
+          setToast(t(lang, `Maximum limit for "${label}" cannot be negative.`));
+          return;
+        }
+        if (hasMin && hasMax && Number(rawMin) > Number(rawMax)) {
+          setToast(t(lang, `Minimum value cannot exceed maximum limit on "${label}".`));
+          return;
+        }
+      }
+    }
+
     const finalStatus = (targetStatus || form.status || "published").toLowerCase();
     if (finalStatus === "published" && quota && quota.remaining <= 0) {
       setShowUpgrade(true);
@@ -736,8 +787,22 @@ function JobForm({ mode, jobId }) {
     try {
       const rawMin = parseVndNumber(form.salaryMin);
       const rawMax = parseVndNumber(form.salaryMax);
+      const normalizedQuestions = (form.questions || []).map((q) => {
+        const clean = { ...q };
+        if (q.type === "number") {
+          const minV = q.minValue ?? q.min_value;
+          const maxV = q.maxValue ?? q.max_value;
+          clean.min_value = minV !== undefined && minV !== null && String(minV).trim() !== "" ? Number(minV) : null;
+          clean.max_value = maxV !== undefined && maxV !== null && String(maxV).trim() !== "" ? Number(maxV) : null;
+          clean.minValue = clean.min_value;
+          clean.maxValue = clean.max_value;
+          clean.unit = (q.unit || "").trim();
+        }
+        return clean;
+      });
       const jobData = {
         ...form,
+        questions: normalizedQuestions,
         salaryMin: rawMin ? Number(rawMin) : null,
         salaryMax: rawMax ? Number(rawMax) : null,
         deadline: form.openUntilClosed ? null : form.deadline,
@@ -1161,6 +1226,11 @@ function JobForm({ mode, jobId }) {
                         </span>
                       </div>
                     </div>
+                    {q.type === "number" && (q.maxValue !== undefined && q.maxValue !== null && String(q.maxValue) !== "" || q.max_value !== undefined && q.max_value !== null && String(q.max_value) !== "") && (
+                      <div className="mt-1 text-[11px] font-semibold text-brand">
+                        {t(lang, "Acceptable Range")}: {q.minValue ?? q.min_value ?? 0} – {q.maxValue ?? q.max_value} {q.unit || ""}
+                      </div>
+                    )}
                     {q.type === "choice" && q.options && q.options.length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-1.5 pl-4">
                         {q.options.map((opt, oIdx) => (
@@ -1655,18 +1725,33 @@ function JobForm({ mode, jobId }) {
                 disabled={form.openUntilClosed}
                 value={form.openUntilClosed ? "" : form.deadline}
                 onChange={(e) => set("deadline", e.target.value)}
-                error={errors.deadline}
+                error={form.openUntilClosed ? undefined : errors.deadline}
               />
-              <div className="mt-1.5">
+              <div className="mt-1.5 space-y-1">
                 <Check
                   label={t(lang, "No fixed deadline (open until manually closed)")}
                   checked={form.openUntilClosed}
-                  onChange={() => {
-                    set("openUntilClosed", !form.openUntilClosed);
-                    if (!form.openUntilClosed) set("deadline", "");
-                    else set("deadline", getDefaultDeadline());
+                  onChange={(e) => {
+                    const nextOpenUntilClosed = e?.target ? Boolean(e.target.checked) : !form.openUntilClosed;
+                    formik.setValues(
+                      (prev) => ({
+                        ...prev,
+                        openUntilClosed: nextOpenUntilClosed,
+                        deadline: nextOpenUntilClosed ? "" : (prev.deadline || getDefaultDeadline()),
+                      }),
+                      true
+                    );
+                    if (nextOpenUntilClosed) {
+                      formik.setFieldError("deadline", undefined);
+                      formik.setFieldTouched("deadline", false, false);
+                    }
                   }}
                 />
+                {form.openUntilClosed && (
+                  <p className="text-xs text-muted pl-7">
+                    {t(lang, "Open until manually closed")}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -2004,6 +2089,9 @@ function JobForm({ mode, jobId }) {
                             const patch = { type: newType };
                             if (newType === "yes_no" && (!q.options || q.options.length === 0)) {
                               patch.options = ["Yes", "No"];
+                            } else if (newType === "number" && q.minValue === undefined && q.min_value === undefined) {
+                              patch.minValue = 0;
+                              patch.min_value = 0;
                             }
                             updateQuestion(qIdx, patch);
                           }}
@@ -2012,10 +2100,121 @@ function JobForm({ mode, jobId }) {
                           <option value="text">{lang === "VN" || lang === "VI" ? "Văn bản (Đoạn ngắn/dài)" : "Text Answer"}</option>
                           <option value="yes_no">{lang === "VN" || lang === "VI" ? "Có / Không (Yes / No)" : "Yes / No"}</option>
                           <option value="choice">{lang === "VN" || lang === "VI" ? "Trắc nghiệm nhiều lựa chọn" : "Multiple Choice"}</option>
-                          <option value="number">{lang === "VN" || lang === "VI" ? "Số (Kinh nghiệm, ngày...)" : "Number / Numeric"}</option>
+                          <option value="number">{lang === "VN" || lang === "VI" ? "Số (Ngày báo trước, kinh nghiệm...)" : "Number / Numeric (Days, Years...)"}</option>
+                          <option value="date">{lang === "VN" || lang === "VI" ? "Ngày (Ngày có thể nhận việc)" : "Date / Earliest Start Date"}</option>
                         </select>
                       </div>
                     </div>
+
+                    {/* Constraints manager for numeric questions (e.g. Notice period preset options & custom max days) */}
+                    {q.type === "number" && (() => {
+                      const activeMax = q.maxValue ?? q.max_value;
+                      const showNoticePresets =
+                        `${q.question || ""} ${q.unit || ""}`.toLowerCase().includes("notice") ||
+                        `${q.question || ""} ${q.unit || ""}`.toLowerCase().includes("day") ||
+                        (q.unit || "").toLowerCase() === "days";
+                      return (
+                        <div className="mb-3 rounded-lg border border-blue-200/80 bg-blue-50/40 p-3 space-y-2.5">
+                          <label className="text-xs font-bold text-ink block">
+                            {lang === "VN" || lang === "VI"
+                              ? "Giới hạn giá trị hợp lệ (VD: Số ngày báo trước tối đa):"
+                              : "Acceptable Numeric Limits (e.g. Max acceptable notice period):"}
+                          </label>
+
+                          {showNoticePresets && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] font-semibold text-muted mr-1">
+                                {lang === "VN" || lang === "VI" ? "Chọn nhanh tối đa:" : "Max Limit Presets:"}
+                              </span>
+                              {NOTICE_PERIOD_PRESET_OPTIONS.map((opt) => {
+                                const isActive = activeMax !== "" && activeMax !== null && activeMax !== undefined && Number(activeMax) === opt.days;
+                                return (
+                                  <button
+                                    key={opt.days}
+                                    type="button"
+                                    onClick={() =>
+                                      updateQuestion(qIdx, {
+                                        minValue: 0,
+                                        min_value: 0,
+                                        maxValue: opt.days,
+                                        max_value: opt.days,
+                                        unit: q.unit || "days",
+                                      })
+                                    }
+                                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold border transition-colors cursor-pointer ${
+                                      isActive
+                                        ? "bg-brand text-white border-brand shadow-2xs"
+                                        : "bg-card text-ink border-line hover:border-brand hover:text-brand"
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                onClick={() => document.getElementById(`q-max-${qIdx}`)?.focus()}
+                                className="rounded-full px-2.5 py-1 text-[11px] font-semibold border border-dashed border-line bg-card text-muted hover:text-ink hover:border-brand cursor-pointer"
+                              >
+                                {lang === "VN" || lang === "VI" ? "Tùy chỉnh" : "Custom"}
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-muted mb-1">
+                                {lang === "VN" || lang === "VI" ? "Tối thiểu" : "Min Value"}
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={q.minValue ?? q.min_value ?? 0}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  updateQuestion(qIdx, { minValue: val, min_value: val });
+                                }}
+                                className="w-full rounded-md border border-line bg-card px-2.5 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-muted mb-1">
+                                {lang === "VN" || lang === "VI" ? "Tối đa cho phép" : "Max Acceptable Limit"}
+                              </label>
+                              <input
+                                id={`q-max-${qIdx}`}
+                                type="number"
+                                min="0"
+                                placeholder={lang === "VN" || lang === "VI" ? "VD: 30" : "e.g. 30"}
+                                value={activeMax ?? ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  updateQuestion(qIdx, { maxValue: val, max_value: val });
+                                }}
+                                className="w-full rounded-md border border-line bg-card px-2.5 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-muted mb-1">
+                                {lang === "VN" || lang === "VI" ? "Đơn vị" : "Unit"}
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="days, years..."
+                                value={q.unit ?? ""}
+                                onChange={(e) => updateQuestion(qIdx, { unit: e.target.value })}
+                                className="w-full rounded-md border border-line bg-card px-2.5 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-muted">
+                            {lang === "VN" || lang === "VI"
+                              ? "Ứng viên có thể chọn nhanh phương án hoặc nhập số ngày nằm trong giới hạn tối đa."
+                              : "Candidates can pick a quick option or enter a custom number within your acceptable range."}
+                          </p>
+                        </div>
+                      );
+                    })()}
 
                     {/* Options manager for choice questions */}
                     {q.type === "choice" && (

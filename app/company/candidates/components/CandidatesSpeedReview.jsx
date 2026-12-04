@@ -9,6 +9,7 @@ import {
   getScoreBadgeClass,
   getCandidatePdfUrl,
   getResumeFileInfo,
+  isStageOptionDisabled,
 } from "./CandidatesConstants";
 
 export default function CandidatesSpeedReview({
@@ -530,8 +531,9 @@ export default function CandidatesSpeedReview({
                     <Button
                       variant="secondary"
                       size="sm"
+                      disabled={isStageOptionDisabled(speedCandidate.stage, "Interview Scheduled")}
                       onClick={() => handleMoveStage(speedCandidate.id, "Interview Scheduled", speedCandidate.stage)}
-                      className="gap-1.5 text-xs font-bold text-purple-700 bg-purple-50 border-purple-200 hover:bg-purple-100"
+                      className="gap-1.5 text-xs font-bold text-purple-700 bg-purple-50 border-purple-200 hover:bg-purple-100 disabled:opacity-40 disabled:cursor-not-allowed"
                       title="[I] Schedule interview"
                     >
                       <Icon name="calendar" size={13} />
@@ -541,6 +543,7 @@ export default function CandidatesSpeedReview({
                     <Button
                       variant="secondary"
                       size="sm"
+                      disabled={isStageOptionDisabled(speedCandidate.stage, "Shortlisted")}
                       onClick={() => {
                         handleMoveStage(
                           speedCandidate.id,
@@ -551,7 +554,7 @@ export default function CandidatesSpeedReview({
                           setSpeedIndex(speedIndex + 1);
                         }
                       }}
-                      className="gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100"
+                      className="gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100 disabled:opacity-40 disabled:cursor-not-allowed"
                       title="[S] Shortlist candidate"
                     >
                       <Icon name="star" size={13} />

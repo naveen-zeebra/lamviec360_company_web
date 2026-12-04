@@ -35,7 +35,7 @@ export default function EmployeeActivationClient() {
   const [lang, setLang] = useLang();
   const router = useRouter();
   const params = useSearchParams();
-  const token = params.get("token");
+  const token = (params.get("token") || "").trim();
 
   const [loading, setLoading] = useState(true);
   const [invite, setInvite] = useState(null);
@@ -50,6 +50,7 @@ export default function EmployeeActivationClient() {
 
     let isMounted = true;
     setLoading(true);
+    setErrorMsg("");
     getInvitationByToken(token)
       .then((res) => {
         if (!isMounted) return;
@@ -65,7 +66,7 @@ export default function EmployeeActivationClient() {
     return () => {
       isMounted = false;
     };
-  }, [token, lang]);
+  }, [token]);
 
   const activationSchema = Yup.object().shape({
     name: Yup.string()

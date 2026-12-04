@@ -13,8 +13,9 @@ import {
   getCandidate,
   setCandidateStage,
   bulkSetCandidateStage,
+  undoCandidateStageStore,
+  sendPendingCandidateNotificationsStore,
   scheduleCandidateInterview,
-  sendStageChangeEmail,
   fetchCandidatesPaginated,
   fetchStageCounts,
   listRejectionTemplates,
@@ -26,6 +27,7 @@ import {
 } from "../../../lib/companyStore";
 import {
   FIXED_PIPELINE_STAGES,
+  isStageOptionDisabled,
   SHORTLIST_PLUS,
   resolvePipelineConfig,
 } from "./components/CandidatesConstants";
@@ -44,11 +46,72 @@ import CandidateScheduleModal from "./components/CandidateScheduleModal";
 
 export { FIXED_PIPELINE_STAGES, PIPELINE_STAGES_CONFIG } from "./components/CandidatesConstants";
 
+const UNDO_GRACE_MS = 5 * 60 * 1000;
+const UNDO_STORAGE_KEY = "lv360_candidates_undo";
+const FILTERS_STORAGE_PREFIX = "lv360_candidates_filters_";
+const VALID_DRAWER_TABS = new Set(["profile", "resume", "ai", "documents", "answers", "messages"]);
+
+function readStoredUndo(expectedJobId = "") {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(UNDO_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.expiresAt || Number(parsed.expiresAt) <= Date.now()) {
+      sessionStorage.removeItem(UNDO_STORAGE_KEY);
+      return null;
+    }
+    if (expectedJobId && parsed.jobId && String(parsed.jobId) !== String(expectedJobId)) {
+      return null;
+    }
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeStoredUndo(value) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!value) {
+      sessionStorage.removeItem(UNDO_STORAGE_KEY);
+    } else {
+      sessionStorage.setItem(UNDO_STORAGE_KEY, JSON.stringify(value));
+    }
+  } catch (_) {}
+}
+
+function readStoredFilters(jobId) {
+  if (typeof window === "undefined" || !jobId) return null;
+  try {
+    const raw = sessionStorage.getItem(`${FILTERS_STORAGE_PREFIX}${jobId}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeStoredFilters(jobId, state) {
+  if (typeof window === "undefined" || !jobId) return;
+  try {
+    sessionStorage.setItem(`${FILTERS_STORAGE_PREFIX}${jobId}`, JSON.stringify(state));
+  } catch (_) {}
+}
+
+function formatCountdown(ms) {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = String(Math.floor(totalSec / 60)).padStart(2, "0");
+  const secs = String(totalSec % 60).padStart(2, "0");
+  return `${mins}:${secs}`;
+}
+
 export default function CandidatesClient() {
   const [lang] = useLang();
   const params = useSearchParams();
   const jobParam = params.get("job") || "";
   const viewParam = params.get("view");
+  const candidateParam = params.get("candidate") || "";
+  const tabParam = params.get("tab") || "profile";
 
   // Core state
   const [ready, setReady] = useState(false);
@@ -115,7 +178,7 @@ export default function CandidatesClient() {
     pageSize: 25,
   });
 
-  // Table & Board states
+  // Table & Board states (restored per job on client mount so SSR matches cleanly)
   const [activeStage, setActiveStage] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -127,16 +190,59 @@ export default function CandidatesClient() {
   const [jumpPage, setJumpPage] = useState("");
   const [showFunnel, setShowFunnel] = useState(true);
 
-  // Selections
+  // Selections & Drawer state synced with URL so refresh keeps open candidate/tab
   const [selected, setSelected] = useState([]);
   const [selectAllMatching, setSelectAllMatching] = useState(false);
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenIdState] = useState(() => candidateParam || null);
+  const [drawerTab, setDrawerTabState] = useState(() =>
+    VALID_DRAWER_TABS.has(tabParam) ? tabParam : "profile"
+  );
   const [noteDraft, setNoteDraft] = useState("");
   const [showAiExplain, setShowAiExplain] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
-  // Undo safety window
-  const [undo, setUndo] = useState(null);
+  const setOpenId = useCallback((nextId) => {
+    const cleanId = nextId ? String(nextId) : null;
+    setOpenIdState(cleanId);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (cleanId) {
+        url.searchParams.set("candidate", cleanId);
+      } else {
+        url.searchParams.delete("candidate");
+        url.searchParams.delete("tab");
+      }
+      window.history.replaceState({}, "", url.toString());
+    }
+    if (!cleanId) {
+      setDrawerTabState("profile");
+    }
+  }, []);
+
+  const setDrawerTab = useCallback((nextTab) => {
+    const safeTab = VALID_DRAWER_TABS.has(nextTab) ? nextTab : "profile";
+    setDrawerTabState(safeTab);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (safeTab && safeTab !== "profile") {
+        url.searchParams.set("tab", safeTab);
+      } else {
+        url.searchParams.delete("tab");
+      }
+      window.history.replaceState({}, "", url.toString());
+    }
+  }, []);
+
+  // Undo safety window (restored on client mount with real 5-minute countdown)
+  const [undo, setUndoState] = useState(null);
+  const [undoRemainingMs, setUndoRemainingMs] = useState(0);
+  const [undoBusy, setUndoBusy] = useState(false);
+
+  const setUndo = useCallback((nextUndo) => {
+    setUndoState(nextUndo);
+    writeStoredUndo(nextUndo);
+    setUndoRemainingMs(nextUndo?.expiresAt ? Math.max(0, Number(nextUndo.expiresAt) - Date.now()) : 0);
+  }, []);
 
   // Modal states
   const [resumeCandidate, setResumeCandidate] = useState(null);
@@ -172,23 +278,75 @@ export default function CandidatesClient() {
     ? candidates.find((c) => String(c.id) === String(openId)) || getCandidate(openId)
     : null;
 
-  // Search debounce
+  // Persist filters & pagination across page refresh once hydrated
   useEffect(() => {
+    if (!ready || !jobFilter) return;
+    writeStoredFilters(jobFilter, {
+      activeStage,
+      searchQuery,
+      minScoreFilter,
+      expFilter,
+      stalledOnly,
+      sortBy,
+      page,
+      pageSize,
+    });
+  }, [ready, jobFilter, activeStage, searchQuery, minScoreFilter, expFilter, stalledOnly, sortBy, page, pageSize]);
+
+  // Live 5-minute countdown timer for active Undo safety banner
+  useEffect(() => {
+    if (!undo?.expiresAt) {
+      setUndoRemainingMs(0);
+      return;
+    }
+    const tick = () => {
+      const rem = Number(undo.expiresAt) - Date.now();
+      if (rem <= 0) {
+        setUndo(null);
+      } else {
+        setUndoRemainingMs(rem);
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [undo, setUndo]);
+
+  // Search debounce (preserve restored page on mount; only reset page on active query edit)
+  useEffect(() => {
+    if (searchQuery === debouncedSearch) return;
     const handler = setTimeout(() => {
       setDebouncedSearch(searchQuery);
       setPage(1);
     }, 280);
     return () => clearTimeout(handler);
-  }, [searchQuery]);
+  }, [searchQuery, debouncedSearch]);
 
-  // Initial setup: Jobs, Auth, Privacy, Stages
+  // Initial setup: Jobs, Auth, Privacy, Stages (keep ?job=... across cold refresh while backend syncs)
   useEffect(() => {
     setRole(getAuth()?.role || "Company Admin");
     setPrivacy(getSettings()?.privacy || {});
     setTemplates(listRejectionTemplates());
     setConfiguredStages(getAllConfiguredStages());
 
-    // Fetch jobs and candidates for switcher & overview
+    const savedFilters = readStoredFilters(jobParam);
+    if (savedFilters) {
+      setActiveStage(savedFilters.activeStage || "All");
+      setSearchQuery(savedFilters.searchQuery || "");
+      setDebouncedSearch(savedFilters.searchQuery || "");
+      setSortBy(savedFilters.sortBy || "date");
+      setMinScoreFilter(savedFilters.minScoreFilter || "0");
+      setExpFilter(savedFilters.expFilter || "all");
+      setStalledOnly(Boolean(savedFilters.stalledOnly));
+      setPageSize(savedFilters.pageSize || "25");
+      setPage(Number(savedFilters.page) || 1);
+    }
+    const storedUndo = readStoredUndo(jobParam);
+    if (storedUndo) {
+      setUndoState(storedUndo);
+      setUndoRemainingMs(Math.max(0, Number(storedUndo.expiresAt) - Date.now()));
+    }
+
     import("../../../lib/companyStore").then(({ getStore, syncCompanyWithBackend }) => {
       const store = getStore();
       const storeJobs = store?.jobs || [];
@@ -197,7 +355,7 @@ export default function CandidatesClient() {
       setAllCandidates(storeCandidates);
       setConfiguredStages(getAllConfiguredStages());
 
-      if (jobParam && storeJobs.some((j) => String(j.id) === String(jobParam))) {
+      if (jobParam) {
         setJobFilter(jobParam);
       } else {
         setJobFilter("");
@@ -206,9 +364,13 @@ export default function CandidatesClient() {
 
       syncCompanyWithBackend(true).then(() => {
         const updated = getStore();
-        setJobs(updated?.jobs || []);
+        const syncedJobs = updated?.jobs || [];
+        setJobs(syncedJobs);
         setAllCandidates(updated?.candidates || []);
         setConfiguredStages(getAllConfiguredStages());
+        if (jobParam && syncedJobs.length > 0 && !syncedJobs.some((j) => String(j.id) === String(jobParam))) {
+          setJobFilter("");
+        }
       }).catch(console.warn);
     });
   }, [jobParam]);
@@ -271,7 +433,16 @@ export default function CandidatesClient() {
   // Handlers
   const handleJobChange = (newJobId) => {
     setJobFilter(newJobId);
-    setPage(1);
+    const saved = readStoredFilters(newJobId);
+    setActiveStage(saved?.activeStage || "All");
+    setSearchQuery(saved?.searchQuery || "");
+    setDebouncedSearch(saved?.searchQuery || "");
+    setSortBy(saved?.sortBy || "date");
+    setMinScoreFilter(saved?.minScoreFilter || "0");
+    setExpFilter(saved?.expFilter || "all");
+    setStalledOnly(Boolean(saved?.stalledOnly));
+    setPageSize(saved?.pageSize || "25");
+    setPage(Number(saved?.page) || 1);
     setSelected([]);
     setSelectAllMatching(false);
     setOpenId(null);
@@ -282,6 +453,8 @@ export default function CandidatesClient() {
       } else {
         url.searchParams.delete("job");
       }
+      url.searchParams.delete("candidate");
+      url.searchParams.delete("tab");
       window.history.pushState({}, "", url.toString());
     }
   };
@@ -366,6 +539,11 @@ export default function CandidatesClient() {
     const candidate = candidates.find((c) => String(c.id) === String(id)) || getCandidate(id);
     const sourceStage = prevStage || candidate?.stage;
 
+    if (sourceStage && isStageOptionDisabled(sourceStage, stage)) {
+      setToast(t(lang, "Cannot revert to an earlier stage once Offer Sent is reached"));
+      return;
+    }
+
     if (stage === "Rejected" && !explicitReason) {
       const rejTemplates = templates.filter((t) => (t.category || "rejection") === "rejection");
       const defTpl = rejTemplates.find((t) => t.isDefault) || rejTemplates[0];
@@ -374,14 +552,18 @@ export default function CandidatesClient() {
       return;
     }
 
-    // Set 5-minute Undo Window per EMP-FR-019b
+    // Set 5-minute Undo Window per EMP-FR-019b & delay candidate stage message dispatch
     if (sourceStage && sourceStage !== stage) {
+      const now = Date.now();
       setUndo({
         single: true,
         id,
         name: candidate?.name || t(lang, "Candidate"),
         prev: sourceStage,
         stage,
+        jobId: jobFilter,
+        createdAt: now,
+        expiresAt: now + UNDO_GRACE_MS,
       });
     }
 
@@ -390,6 +572,8 @@ export default function CandidatesClient() {
     const defTpl = rejTemplates.find((t) => t.isDefault) || rejTemplates[0];
     const rejectionTemplateId = defTpl ? defTpl.id : "RT-1";
     const reasonPayload = isRejection ? (explicitReason || { templateId: rejectionTemplateId, note: "" }) : undefined;
+    const explicitDelayHours = Number(reasonPayload?.delayHours || 0);
+    const delaySeconds = explicitDelayHours > 0 ? 0 : Math.floor(UNDO_GRACE_MS / 1000);
 
     // Optimistic candidate & counts update
     setCandidates((prev) =>
@@ -416,12 +600,14 @@ export default function CandidatesClient() {
     });
 
     try {
-      await setCandidateStage(id, stage, reasonPayload);
-      const emailResult = await sendStageChangeEmail(candidate, stage, activeJob, reasonPayload);
-      const emailNotice = emailResult && candidate?.email
-        ? ` · ${t(lang, "Email notification sent to")} ${candidate.email}`
-        : "";
-      setToast(`${t(lang, "Moved to")} ${t(lang, stage)}${emailNotice}`);
+      await setCandidateStage(id, stage, reasonPayload, {
+        delayHours: explicitDelayHours,
+        delaySeconds,
+      });
+      const timingNote = explicitDelayHours > 0
+        ? ` · ${t(lang, `Notification scheduled (${explicitDelayHours}h delay)`)}`
+        : ` · ${t(lang, "Candidate notification queued (5m revert window)")}`;
+      setToast(`${t(lang, "Moved to")} ${t(lang, stage)}${timingNote}`);
     } catch (err) {
       console.warn("Failed to set candidate stage:", err);
       if (sourceStage) {
@@ -429,7 +615,8 @@ export default function CandidatesClient() {
           prev.map((c) => (String(c.id) === String(id) ? { ...c, stage: sourceStage } : c))
         );
       }
-      setToast(t(lang, "Failed to move stage"));
+      setUndo(null);
+      setToast(err?.message || t(lang, "Failed to move stage"));
     } finally {
       loadData();
     }
@@ -475,14 +662,26 @@ export default function CandidatesClient() {
       prevCands.map((c) => (targetIds.includes(c.id) ? { ...c, stage } : c))
     );
 
-    setUndo({ ids: [...targetIds], prev, stage });
+    const now = Date.now();
+    setUndo({
+      ids: [...targetIds],
+      prev,
+      stage,
+      jobId: jobFilter,
+      createdAt: now,
+      expiresAt: now + UNDO_GRACE_MS,
+    });
     setSelected([]);
     setSelectAllMatching(false);
     setConfirmBulk(null);
 
     try {
-      await bulkSetCandidateStage(targetIds, stage, reason);
-      setToast(`${targetIds.length} ${t(lang, "candidates moved to")} ${t(lang, stage)}`);
+      await bulkSetCandidateStage(targetIds, stage, reason, {
+        delaySeconds: Math.floor(UNDO_GRACE_MS / 1000),
+      });
+      setToast(
+        `${targetIds.length} ${t(lang, "candidates moved to")} ${t(lang, stage)} · ${t(lang, "Notifications queued (5m revert window)")}`
+      );
     } catch (err) {
       console.warn("Bulk update notice:", err);
       setToast(`${targetIds.length} ${t(lang, "candidates moved to")} ${t(lang, stage)}`);
@@ -492,21 +691,44 @@ export default function CandidatesClient() {
   };
 
   const doUndo = async () => {
-    if (!undo) return;
+    if (!undo || undoBusy) return;
+    setUndoBusy(true);
     try {
-      if (undo.single && undo.id && undo.prev) {
-        await setCandidateStage(undo.id, undo.prev);
-        setToast(t(lang, "Stage movement reversed"));
-      } else if (undo.prev && typeof undo.prev === "object") {
-        for (const [id, stage] of Object.entries(undo.prev)) {
-          await setCandidateStage(id, stage);
-        }
-        setToast(t(lang, "Bulk action reversed"));
+      const undoItems = undo.single && undo.id && undo.prev
+        ? [{ id: undo.id, prevStage: undo.prev }]
+        : Object.entries(undo.prev || {}).map(([id, prevStage]) => ({ id, prevStage }));
+
+      if (undoItems.length > 0) {
+        await undoCandidateStageStore(undoItems);
+        setToast(
+          undo.single
+            ? t(lang, "Stage movement reverted and queued message cancelled")
+            : t(lang, "Bulk action reverted and queued messages cancelled")
+        );
       }
       setUndo(null);
-      loadData();
+      await loadData();
     } catch (e) {
       console.warn("Undo failed:", e);
+      setToast(e?.message || t(lang, "Failed to revert stage movement"));
+    } finally {
+      setUndoBusy(false);
+    }
+  };
+
+  const handleSendPendingNow = async () => {
+    if (!undo || undoBusy) return;
+    setUndoBusy(true);
+    try {
+      const targetIds = undo.single && undo.id ? [undo.id] : (undo.ids || Object.keys(undo.prev || {}));
+      await sendPendingCandidateNotificationsStore(targetIds);
+      setUndo(null);
+      setToast(t(lang, "Candidate notification dispatched immediately"));
+    } catch (e) {
+      console.warn("Send pending notifications failed:", e);
+      setToast(e?.message || t(lang, "Failed to dispatch pending notification"));
+    } finally {
+      setUndoBusy(false);
     }
   };
 
@@ -656,11 +878,11 @@ export default function CandidatesClient() {
           })()}
 
           {/* ── Undo Banner (5-minute safety window per EMP-FR-019b) ── */}
-          {undo && (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 shadow-sm text-amber-900 animate-in fade-in slide-in-from-top-1 duration-200">
+          {undo && undoRemainingMs > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 shadow-sm text-amber-900 animate-in fade-in slide-in-from-top-1 duration-200">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 text-amber-700 shrink-0">
-                  <Icon name="rotate-ccw" size={16} />
+                  <Icon name="clock" size={16} />
                 </span>
                 <span className="text-xs sm:text-sm">
                   {undo.single ? (
@@ -675,20 +897,35 @@ export default function CandidatesClient() {
                       <strong>{t(lang, undo.stage)}</strong>.{" "}
                     </>
                   )}
-                  <span className="text-amber-700/80">
-                    {t(lang, "You have 5 minutes to revert this change.")}
+                  <span className="text-amber-800">
+                    {t(lang, "Notification queued — you have")}{" "}
+                    <strong className="font-mono">{formatCountdown(undoRemainingMs)}</strong>{" "}
+                    {t(lang, "to revert before sending.")}
                   </span>
                 </span>
               </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={doUndo}
-                className="border-amber-300 font-bold bg-white text-amber-900 hover:bg-amber-100 shrink-0"
-              >
-                <Icon name="rotate-ccw" size={13} />
-                {t(lang, "Undo Action")}
-              </Button>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={undoBusy}
+                  onClick={handleSendPendingNow}
+                  className="border-amber-300 font-semibold bg-white/80 text-amber-900 hover:bg-white"
+                >
+                  <Icon name="send" size={13} />
+                  {t(lang, "Send Now")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={undoBusy}
+                  onClick={doUndo}
+                  className="border-amber-400 font-bold bg-white text-amber-950 hover:bg-amber-100"
+                >
+                  <Icon name="rotate-ccw" size={13} />
+                  {undoBusy ? t(lang, "Processing...") : t(lang, "Undo Action")}
+                </Button>
+              </div>
             </div>
           )}
 
@@ -756,6 +993,8 @@ export default function CandidatesClient() {
         t={t}
         open={open}
         setOpenId={setOpenId}
+        activeTab={drawerTab}
+        setActiveTab={setDrawerTab}
         manage={manage}
         activeJob={activeJob}
         privacy={privacy}

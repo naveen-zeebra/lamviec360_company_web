@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import Link from "next/link";
 import Icon from "../../../../components/ds/Icon";
 import Button from "../../../../components/ds/Button";
 import { Avatar } from "../../../../components/ds";
@@ -29,6 +30,8 @@ export default function CandidateDetailDrawer({
   t,
   open,
   setOpenId,
+  activeTab: controlledActiveTab,
+  setActiveTab: setControlledActiveTab,
   manage,
   activeJob,
   privacy,
@@ -45,7 +48,9 @@ export default function CandidateDetailDrawer({
   loadData,
   setToast,
 }) {
-  const [activeTab, setActiveTab] = useState("profile"); // 'profile' | 'resume' | 'ai' | 'documents' | 'answers' | 'messages'
+  const [localActiveTab, setLocalActiveTab] = useState("profile"); // 'profile' | 'resume' | 'ai' | 'documents' | 'answers' | 'messages'
+  const activeTab = controlledActiveTab ?? localActiveTab;
+  const setActiveTab = setControlledActiveTab ?? setLocalActiveTab;
   const [fullCand, setFullCand] = useState(open);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [verificationDocs, setVerificationDocs] = useState([]);
@@ -55,15 +60,45 @@ export default function CandidateDetailDrawer({
   const [dmLoading, setDmLoading] = useState(false);
   const [dmThread, setDmThread] = useState(null);
   const [dmMessages, setDmMessages] = useState([]);
-  const [dmDraft, setDmDraft] = useState("");
+  const [dmDraft, setDmDraftState] = useState("");
   const [dmSending, setDmSending] = useState(false);
+  const messagesEndRef = useRef(null);
+
+  const setDmDraft = useCallback(
+    (value) => {
+      const nextVal = typeof value === "function" ? value(dmDraft) : value;
+      setDmDraftState(nextVal);
+      if (typeof window !== "undefined" && open?.id) {
+        try {
+          const key = `lv360_dm_draft_${open.id}`;
+          if (nextVal && String(nextVal).trim()) {
+            sessionStorage.setItem(key, nextVal);
+          } else {
+            sessionStorage.removeItem(key);
+          }
+        } catch (_) {}
+      }
+    },
+    [dmDraft, open?.id]
+  );
 
   const isShortlistedPlus = (stg) => SHORTLIST_PLUS.includes(stg);
 
-  // Sync full applicant record on candidate open
+  // Sync full applicant record & isolate DM/draft state on candidate open/switch
   useEffect(() => {
     if (!open?.id) return;
     setFullCand(open);
+    setDmThread(null);
+    setDmMessages([]);
+    if (typeof window !== "undefined") {
+      try {
+        setDmDraftState(sessionStorage.getItem(`lv360_dm_draft_${open.id}`) || "");
+        const savedNote = sessionStorage.getItem(`lv360_note_draft_${open.id}`);
+        if (savedNote && setNoteDraft) {
+          setNoteDraft(savedNote);
+        }
+      } catch (_) {}
+    }
     setLoadingDetail(true);
     fetchApplicantDetail(open.id)
       .then((detail) => {
@@ -74,6 +109,19 @@ export default function CandidateDetailDrawer({
       .catch((err) => console.warn("Could not fetch full applicant detail:", err))
       .finally(() => setLoadingDetail(false));
   }, [open?.id]);
+
+  // Persist unsent internal note draft across refresh
+  useEffect(() => {
+    if (typeof window === "undefined" || !open?.id) return;
+    try {
+      const key = `lv360_note_draft_${open.id}`;
+      if (noteDraft && noteDraft.trim()) {
+        sessionStorage.setItem(key, noteDraft);
+      } else {
+        sessionStorage.removeItem(key);
+      }
+    } catch (_) {}
+  }, [noteDraft, open?.id]);
 
   // Load verification documents if shortlisted+
   useEffect(() => {
@@ -90,9 +138,9 @@ export default function CandidateDetailDrawer({
     }
   }, [open?.id, fullCand?.stage, open?.stage, open?.name]);
 
-  const loadDirectMessages = async (appId) => {
+  const loadDirectMessages = useCallback(async (appId, { silent = false } = {}) => {
     if (!appId) return;
-    setDmLoading(true);
+    if (!silent) setDmLoading(true);
     try {
       const res = await getApplicantMessagesStore(appId);
       setDmThread(res?.thread || null);
@@ -106,17 +154,28 @@ export default function CandidateDetailDrawer({
         }));
       }
     } catch (err) {
-      console.warn("Could not load direct messages:", err);
+      if (!silent) {
+        console.warn("Could not load direct messages:", err);
+      }
     } finally {
-      setDmLoading(false);
+      if (!silent) setDmLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (activeTab === "messages" && open?.id) {
-      loadDirectMessages(open.id);
+    if (activeTab !== "messages" || !open?.id) return;
+    loadDirectMessages(open.id);
+    const poll = setInterval(() => {
+      loadDirectMessages(open.id, { silent: true });
+    }, 12000);
+    return () => clearInterval(poll);
+  }, [activeTab, open?.id, loadDirectMessages]);
+
+  useEffect(() => {
+    if (activeTab === "messages") {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
-  }, [activeTab, open?.id]);
+  }, [activeTab, dmMessages.length, open?.id]);
 
   const screeningQuestionsMap = useMemo(() => {
     const map = {};
@@ -1015,13 +1074,32 @@ export default function CandidateDetailDrawer({
                         </p>
                       </div>
                     </div>
-                    <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold border ${allowDm
-                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                      : "bg-slate-100 text-slate-600 border-slate-200"
-                      }`}>
-                      <span className={`h-1.5 w-1.5 rounded-full ${allowDm ? "bg-emerald-500" : "bg-slate-400"}`} />
-                      {allowDm ? t(lang, "Messaging Allowed") : t(lang, "Disabled by Candidate Policy")}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => loadDirectMessages(cand.id)}
+                        disabled={dmLoading}
+                        className="inline-flex items-center gap-1 rounded-lg border border-line bg-sunken/50 px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-sunken transition-colors cursor-pointer disabled:opacity-50"
+                        title={t(lang, "Refresh messages")}
+                      >
+                        <Icon name="refresh-cw" size={12} className={dmLoading ? "animate-spin" : ""} />
+                        {t(lang, "Refresh")}
+                      </button>
+                      <Link
+                        href={`/company/messages?applicationId=${cand.id}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] font-semibold text-brand hover:bg-blue-50/60 transition-colors"
+                      >
+                        <Icon name="external-link" size={12} />
+                        {t(lang, "Open Inbox")}
+                      </Link>
+                      <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold border ${allowDm
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-slate-100 text-slate-600 border-slate-200"
+                        }`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${allowDm ? "bg-emerald-500" : "bg-slate-400"}`} />
+                        {allowDm ? t(lang, "Messaging Allowed") : t(lang, "Disabled by Candidate Policy")}
+                      </span>
+                    </div>
                   </div>
 
                   {!allowDm && (
@@ -1066,27 +1144,59 @@ export default function CandidateDetailDrawer({
                         );
                       })
                     )}
+                    <div ref={messagesEndRef} />
                   </div>
 
                   {/* Composer */}
                   {allowDm && manage && (
-                    <form onSubmit={handleSendDm} className="pt-3 border-t border-line flex flex-col sm:flex-row gap-2.5">
-                      <textarea
-                        rows={2}
-                        value={dmDraft}
-                        onChange={(e) => setDmDraft(e.target.value)}
-                        placeholder={t(lang, "Write a direct message to the candidate...")}
-                        className="flex-1 rounded-xl border border-line bg-card px-3.5 py-2 text-xs text-ink placeholder:text-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand resize-none"
-                      />
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        disabled={dmSending || !dmDraft.trim()}
-                        className="shrink-0 self-end sm:self-stretch px-4 text-xs font-bold gap-1.5"
-                      >
-                        <Icon name="send" size={14} />
-                        {dmSending ? t(lang, "Sending...") : t(lang, "Send Message")}
-                      </Button>
+                    <form onSubmit={handleSendDm} className="pt-3 border-t border-line space-y-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          {
+                            label: t(lang, "Check Interview Availability"),
+                            text: `Hi ${cand.name || "there"}, thank you for applying for ${activeJob?.title || cand.jobTitle || "the role"}. Could you share your availability this week for a quick interview?`,
+                          },
+                          {
+                            label: t(lang, "Request Additional Info"),
+                            text: `Hi ${cand.name || "there"}, our hiring team reviewed your application for ${activeJob?.title || cand.jobTitle || "the role"} and would love to ask a quick follow-up question.`,
+                          },
+                        ].map((tpl) => (
+                          <button
+                            key={tpl.label}
+                            type="button"
+                            onClick={() => setDmDraft(tpl.text)}
+                            className="rounded-full border border-line bg-sunken/60 px-2.5 py-1 text-[11px] font-semibold text-muted hover:text-ink hover:border-brand/50 transition-colors cursor-pointer"
+                          >
+                            + {tpl.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex flex-col sm:flex-row gap-2.5">
+                        <textarea
+                          rows={2}
+                          value={dmDraft}
+                          onChange={(e) => setDmDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.shiftKey) {
+                              e.preventDefault();
+                              if (dmDraft.trim() && !dmSending) {
+                                handleSendDm(e);
+                              }
+                            }
+                          }}
+                          placeholder={t(lang, "Write a direct message (Enter to send, Shift+Enter for new line)...")}
+                          className="flex-1 rounded-xl border border-line bg-card px-3.5 py-2 text-xs text-ink placeholder:text-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand resize-none"
+                        />
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          disabled={dmSending || !dmDraft.trim()}
+                          className="shrink-0 self-end sm:self-stretch px-4 text-xs font-bold gap-1.5"
+                        >
+                          <Icon name="send" size={14} />
+                          {dmSending ? t(lang, "Sending...") : t(lang, "Send Message")}
+                        </Button>
+                      </div>
                     </form>
                   )}
                 </div>
