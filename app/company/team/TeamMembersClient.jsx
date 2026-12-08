@@ -141,6 +141,13 @@ function TeamMembersInner() {
 
   const isTeamAtLimit = summary.total >= MAX_TEAM_COUNT;
 
+  // Exclude Company Admin from invite role options; admin promotion stays available in Change Role
+  const invitableRoles = useMemo(() => {
+    return roles.filter(
+      (r) => r.code !== "company_admin" && normalizeRole(r.name) !== "company_admin"
+    );
+  }, [roles]);
+
   // Sole admin check
   const activeAdminsCount = useMemo(() => {
     return team.filter((m) => {
@@ -690,7 +697,7 @@ function TeamMembersInner() {
                 placeholder={t(lang, "Select Role")}
                 value={inviteForm.role}
                 onChange={(e) => setInviteForm((f) => ({ ...f, role: e.target.value }))}
-                options={roles.map((r) => ({ value: r.name, label: r.name }))}
+                options={invitableRoles.map((r) => ({ value: r.name, label: r.name }))}
               />
 
               {/* Dynamic live permission preview for selected role */}
