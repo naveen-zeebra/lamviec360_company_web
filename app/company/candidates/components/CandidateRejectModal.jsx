@@ -5,7 +5,14 @@ import Icon from "../../../../components/ds/Icon";
 import Button from "../../../../components/ds/Button";
 import { getCompany, getAuth, renderEmailTemplate } from "../../../../lib/companyStore";
 
-export default function CandidateRejectModal({
+// Hooks must run in the same order on every render, so the closed state is handled here and the
+// hooks live in RejectModalBody, which mounts fresh each time the modal opens.
+export default function CandidateRejectModal(props) {
+  if (!props.rejectTarget) return null;
+  return <RejectModalBody {...props} />;
+}
+
+function RejectModalBody({
   lang = "EN",
   t = (l, k) => k,
   rejectTarget,
@@ -18,8 +25,6 @@ export default function CandidateRejectModal({
   setRejectDelayHours,
   confirmReject,
 }) {
-  if (!rejectTarget) return null;
-
   // Initialize language preference based on candidate record (employee/seeker level preference)
   const initialCandidateLang = (
     targetCand?.preferred_language ||

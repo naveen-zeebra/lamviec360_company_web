@@ -23,6 +23,7 @@ const NAV = [
   { href: "/company/candidates", icon: "users", labelKey: "Candidate Pipeline", perm: "candidates.view" },
   { href: "/company/messages", icon: "message-square", labelKey: "Direct Messages", perm: "candidates.view" },
   { href: "/company/talent", icon: "search", labelKey: "Talent Search", perm: "talent.search" },
+  { href: "/company/reports", icon: "bar-chart-3", labelKey: "Reports", perm: "reports.view" },
   {
     href: "/company/team",
     icon: "user-cog",

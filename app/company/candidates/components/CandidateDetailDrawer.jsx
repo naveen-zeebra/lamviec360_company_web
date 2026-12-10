@@ -24,6 +24,7 @@ import {
 } from "../../../../lib/companyStore";
 import { formatBytes } from "../../../../utils/format";
 import RequestPriorEmploymentDocsModal from "./RequestPriorEmploymentDocsModal";
+import CandidateInterviewsPanel, { formatDateTime } from "./CandidateInterviewsPanel";
 
 export default function CandidateDetailDrawer({
   lang,
@@ -47,6 +48,8 @@ export default function CandidateDetailDrawer({
   setNoteDraft,
   loadData,
   setToast,
+  canNotes,
+  onScheduleInterview,
 }) {
   const [localActiveTab, setLocalActiveTab] = useState("profile"); // 'profile' | 'resume' | 'ai' | 'documents' | 'answers' | 'messages'
   const activeTab = controlledActiveTab ?? localActiveTab;
@@ -322,6 +325,11 @@ export default function CandidateDetailDrawer({
               { key: "profile", label: t(lang, "Full Profile"), icon: "user" },
               { key: "resume", label: t(lang, "Resume & CV"), icon: "file-text" },
               { key: "ai", label: t(lang, "AI Match & Notes"), icon: "sparkles" },
+              {
+                key: "interviews",
+                label: `${lang === "VN" || lang === "VI" ? "Phỏng vấn" : "Interviews"}${(cand.feedbackOverdueCount || 0) > 0 ? " ⚠" : ""}`,
+                icon: "calendar",
+              },
               {
                 key: "documents",
                 label: `${t(lang, "Verified Documents")} ${verificationDocs.length > 0 ? `(${verificationDocs.length})` : ""
@@ -983,13 +991,13 @@ export default function CandidateDetailDrawer({
                     >
                       <p className="text-ink leading-relaxed font-sans">{n.text}</p>
                       <span className="block text-[10px] text-muted font-medium">
-                        {n.author} · {n.at}
+                        {n.author} · {formatDateTime(n.at, lang) || n.at}
                       </span>
                     </div>
                   ))}
                 </div>
 
-                {manage && (
+                {(canNotes ?? manage) && (
                   <div className="flex flex-col gap-2 pt-2 border-t border-line/60">
                     <textarea
                       rows={3}
@@ -1007,14 +1015,19 @@ export default function CandidateDetailDrawer({
                         size="sm"
                         onClick={async () => {
                           if (!noteDraft.trim()) return;
-                          await addCandidateNote(
-                            cand.id,
-                            noteDraft.trim(),
-                            getAuth()?.name || "Recruiter"
-                          );
-                          setNoteDraft("");
-                          setToast(t(lang, "Note saved"));
-                          if (loadData) loadData();
+                          try {
+                            const updated = await addCandidateNote(
+                              cand.id,
+                              noteDraft.trim(),
+                              getAuth()?.name || "Recruiter"
+                            );
+                            if (updated?.notes) setFullCand((prev) => ({ ...(prev || cand), notes: updated.notes }));
+                            setNoteDraft("");
+                            setToast(t(lang, "Note saved"));
+                            if (loadData) loadData();
+                          } catch (err) {
+                            setToast(err.message || t(lang, "Could not save the note"));
+                          }
                         }}
                         className="font-bold text-xs"
                       >
@@ -1026,6 +1039,18 @@ export default function CandidateDetailDrawer({
                 )}
               </div>
             </div>
+          )}
+
+          {/* OTH-FR-007: interviews and interviewer feedback */}
+          {activeTab === "interviews" && cand?.id && (
+            <CandidateInterviewsPanel
+              lang={lang}
+              candidateId={cand.id}
+              manage={manage}
+              onSchedule={onScheduleInterview}
+              setToast={setToast}
+              onChanged={loadData}
+            />
           )}
 
           {/* ============================================================== */}

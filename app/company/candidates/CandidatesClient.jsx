@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
+import { downloadCsv, dateStamp } from "../../../lib/downloadCsv";
 import { useLang, t } from "../../../utils/lang";
 import Button from "../../../components/ds/Button";
 import Icon from "../../../components/ds/Icon";
@@ -49,7 +50,7 @@ export { FIXED_PIPELINE_STAGES, PIPELINE_STAGES_CONFIG } from "./components/Cand
 const UNDO_GRACE_MS = 5 * 60 * 1000;
 const UNDO_STORAGE_KEY = "lv360_candidates_undo";
 const FILTERS_STORAGE_PREFIX = "lv360_candidates_filters_";
-const VALID_DRAWER_TABS = new Set(["profile", "resume", "ai", "documents", "answers", "messages"]);
+const VALID_DRAWER_TABS = new Set(["profile", "resume", "ai", "interviews", "documents", "answers", "messages"]);
 
 function readStoredUndo(expectedJobId = "") {
   if (typeof window === "undefined") return null;
@@ -112,6 +113,8 @@ export default function CandidatesClient() {
   const viewParam = params.get("view");
   const candidateParam = params.get("candidate") || "";
   const tabParam = params.get("tab") || "profile";
+  // OTH-FR-009: /company/candidates?stalled=1 opens with the "stalled only" filter (link from Overview)
+  const stalledParam = params.get("stalled") === "1";
 
   // Core state
   const [ready, setReady] = useState(false);
@@ -262,10 +265,13 @@ export default function CandidatesClient() {
   const [scheduleData, setScheduleData] = useState({
     round: "Round 1 - Initial Screening / Technical",
     roundNumber: 1,
-    format: "video",
+    mode: "video",
+    durationMin: 45,
     date: "",
     time: "10:00",
-    location: "Google Meet",
+    location: "",
+    meetingLink: "",
+    interviewerEmails: [],
     interviewerName: "",
     interviewerRole: "",
     notes: "",
@@ -341,6 +347,7 @@ export default function CandidatesClient() {
       setPageSize(savedFilters.pageSize || "25");
       setPage(Number(savedFilters.page) || 1);
     }
+    if (stalledParam) setStalledOnly(true);
     const storedUndo = readStoredUndo(jobParam);
     if (storedUndo) {
       setUndoState(storedUndo);
@@ -511,10 +518,13 @@ export default function CandidatesClient() {
     setScheduleData({
       round: candidate?.interview?.roundName || candidate?.interview?.round || roundTitles[currentRoundNum] || "Round 1",
       roundNumber: currentRoundNum,
-      format: candidate?.interview?.mode || "video",
-      date: candidate?.interview?.at ? new Date(candidate.interview.at).toISOString().split("T")[0] : "",
+      mode: candidate?.interview?.mode === "on-site" ? "onsite" : candidate?.interview?.mode || "video",
+      durationMin: 45,
+      date: "",
       time: "10:00",
-      location: candidate?.interview?.location || "Google Meet",
+      location: "",
+      meetingLink: "",
+      interviewerEmails: [],
       interviewerName: "",
       interviewerRole: "",
       notes: "",
@@ -736,13 +746,15 @@ export default function CandidatesClient() {
     if (!jobFilter) return;
     setIsExporting(true);
     try {
-      await exportCandidatesCsv({
+      const csv = await exportCandidatesCsv({
         jobId: jobFilter,
         stage: activeStage === "All" ? null : activeStage,
         search: debouncedSearch || null,
         minScore: minScoreFilter !== "0" ? Number(minScoreFilter) : null,
         sortBy,
       });
+      if (typeof csv !== "string" || !csv.trim()) throw new Error("Empty export");
+      downloadCsv(csv, `candidates-job-${jobFilter}-${dateStamp()}.csv`);
       setToast(t(lang, "Exported candidates to CSV successfully"));
     } catch (err) {
       console.warn("Failed to export candidates:", err);
@@ -1010,6 +1022,8 @@ export default function CandidatesClient() {
         setNoteDraft={setNoteDraft}
         loadData={loadData}
         setToast={setToast}
+        canNotes={can(role, "candidates.notes")}
+        onScheduleInterview={manage && open ? () => handleOpenScheduleModal(open) : undefined}
       />
 
 

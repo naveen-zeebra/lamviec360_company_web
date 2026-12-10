@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { tr } from "../../../utils/lang";
 import Link from "next/link";
 import { Button } from "../../../components/ds";
 import Icon from "../../../components/ds/Icon";
@@ -15,6 +16,7 @@ import {
   getPipelineStages,
   can,
   syncCompanyWithBackend,
+  listPendingFeedback,
 } from "../../../lib/companyStore";
 
 const sectionHead = "mb-4 flex items-center justify-between";
@@ -27,6 +29,12 @@ const statValue = "text-2xl leading-[1.1] font-bold";
 export default function OverviewClient() {
   const [lang] = useLang();
   const [data, setData] = useState(null);
+  // OTH-FR-007: interviews where the signed-in person still owes feedback
+  const [pendingFeedback, setPendingFeedback] = useState([]);
+
+  useEffect(() => {
+    listPendingFeedback("mine").then(setPendingFeedback).catch(() => setPendingFeedback([]));
+  }, []);
 
   useEffect(() => {
     const refresh = () => {
@@ -124,6 +132,62 @@ export default function OverviewClient() {
             </Link>
           )}
         </div>
+      )}
+
+      {(pendingFeedback.length > 0 || candidates.some((c) => c.isStalled)) && (
+        <section className="mb-8">
+          <div className={sectionHead}>
+            <h2 className={sectionH2}>{tr(lang, "Cần bạn xử lý", "Needs your attention")}</h2>
+          </div>
+          <div className="grid grid-cols-2 gap-3 max-lg:grid-cols-1">
+            {pendingFeedback.length > 0 && (
+              <div className="rounded-lg border border-rose-200 bg-card p-[18px] shadow-xs">
+                <div className="mb-2 flex items-center gap-2 text-sm font-bold text-rose-800">
+                  <Icon name="clock" size={18} />
+                  {tr(lang, `Phản hồi phỏng vấn cần gửi (${pendingFeedback.length})`, `Interview feedback to give (${pendingFeedback.length})`)}
+                </div>
+                <ul className="flex flex-col gap-1.5">
+                  {pendingFeedback.slice(0, 5).map((iv) => (
+                    <li key={iv.id}>
+                      <Link
+                        href={`/company/candidates?candidate=${iv.application_id}&tab=interviews`}
+                        className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm no-underline hover:bg-sunken"
+                      >
+                        <span className="truncate text-ink">
+                          <strong>{iv.candidate_name}</strong> · {iv.round_name}
+                          {iv.job_title ? <span className="text-muted"> · {iv.job_title}</span> : null}
+                        </span>
+                        {iv.is_feedback_overdue && (
+                          <span className="shrink-0 rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                            {tr(lang, "Quá hạn", "Overdue")}
+                          </span>
+                        )}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {candidates.some((c) => c.isStalled) && (
+              <Link
+                href="/company/candidates?stalled=1"
+                className="flex flex-col gap-1 rounded-lg border border-amber-200 bg-card p-[18px] text-sm text-ink no-underline shadow-xs hover:border-amber-300"
+              >
+                <span className="flex items-center gap-2 font-bold text-amber-900">
+                  <Icon name="alert-triangle" size={18} />
+                  {tr(
+                    lang,
+                    `${candidates.filter((c) => c.isStalled).length} ứng viên bị tồn đọng`,
+                    `${candidates.filter((c) => c.isStalled).length} stalled candidate(s)`
+                  )}
+                </span>
+                <span className="text-xs text-muted">
+                  {tr(lang, "Ở cùng một giai đoạn quá lâu. Xem và xử lý ngay.", "Stuck in the same stage too long. Review them now.")}
+                </span>
+              </Link>
+            )}
+          </div>
+        </section>
       )}
 
       {/* Super Admin Configurable Banner Slot (EMP-FR-005) */}

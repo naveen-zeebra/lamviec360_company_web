@@ -12,7 +12,9 @@ const CONTACT_VISIBILITY = [
   { value: "never", label: "Never (masked)" },
 ];
 
-const RETENTION_MONTHS = ["6", "12", "24", "36"];
+// OTH-FR-011: recruitment history is kept at least 12 months (the server refuses anything shorter).
+const MIN_RETENTION_MONTHS = 12;
+const RETENTION_MONTHS = ["12", "24", "36"];
 
 export default function PrivacyTab({
   lang,
@@ -28,7 +30,8 @@ export default function PrivacyTab({
   const handlePurgeCandidates = async () => {
     setPurgingData(true);
     try {
-      const months = Number(retention?.purgeRejectedMonths || 6);
+      // Purge with the period chosen above (the server also applies the plan's minimum).
+      const months = Math.max(MIN_RETENTION_MONTHS, Number(retention?.candidateDataMonths) || MIN_RETENTION_MONTHS);
       const res = await companyApi.purgeCompanyData(months);
       const msg = res?.message || t(lang, "Candidates older than retention limit purged.");
       setToast(msg);
@@ -99,7 +102,7 @@ export default function PrivacyTab({
         <div className="max-w-[360px]">
           <Select
             label={t(lang, "Retain rejected candidate records for")}
-            value={String(retention.candidateDataMonths || 6)}
+            value={String(Math.max(MIN_RETENTION_MONTHS, Number(retention.candidateDataMonths) || MIN_RETENTION_MONTHS))}
             onChange={(e) =>
               persistSettings({
                 retention: {
@@ -113,6 +116,11 @@ export default function PrivacyTab({
               label: `${m} ${t(lang, "months")}`,
             }))}
           />
+          <p className="mt-1.5 text-xs text-muted">
+            {lang === "VN"
+              ? "Lịch sử tuyển dụng được lưu tối thiểu 12 tháng, kể cả sau khi hủy gói dịch vụ."
+              : "Recruitment history is kept for at least 12 months, including after a subscription ends."}
+          </p>
         </div>
         <div className="mt-3">
           <Switch

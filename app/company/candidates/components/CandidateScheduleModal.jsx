@@ -1,8 +1,10 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import Icon from "../../../../components/ds/Icon";
 import Button from "../../../../components/ds/Button";
+import { listTeam } from "../../../../lib/companyStore";
+import { tr } from "../../../../utils/lang";
 
 export default function CandidateScheduleModal({
   lang,
@@ -14,7 +16,19 @@ export default function CandidateScheduleModal({
   setScheduleData,
   handleScheduleSubmit,
 }) {
+  // OTH-FR-007: active team members who can be asked for interview feedback
+  const team = useMemo(
+    () => (scheduleCandidate ? (listTeam() || []).filter((m) => m.email && (m.status || "Active") === "Active") : []),
+    [scheduleCandidate]
+  );
   if (!scheduleCandidate) return null;
+  const picked = new Set((scheduleData.interviewerEmails || []).map((e) => String(e).toLowerCase()));
+  const togglePick = (email) => {
+    const key = String(email).toLowerCase();
+    const next = new Set(picked);
+    next.has(key) ? next.delete(key) : next.add(key);
+    setScheduleData({ ...scheduleData, interviewerEmails: Array.from(next) });
+  };
 
   return (
     <div className="fixed inset-0 z-[250] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
@@ -104,7 +118,7 @@ export default function CandidateScheduleModal({
               >
                 <option value="video">🎥 {t(lang, "Video Call (Online)")}</option>
                 <option value="phone">📞 {t(lang, "Phone Call")}</option>
-                <option value="on-site">📍 {t(lang, "On-site Interview")}</option>
+                <option value="onsite">📍 {t(lang, "On-site Interview")}</option>
               </select>
             </div>
 
@@ -197,10 +211,48 @@ export default function CandidateScheduleModal({
             />
           </div>
 
+          <div>
+            <label className="block text-xs font-bold text-ink mb-1">
+              {tr(lang, "Người phỏng vấn trong đội", "Interviewers from your team")}
+            </label>
+            <p className="mb-2 text-[11px] text-muted">
+              {tr(
+                lang,
+                "Những người được chọn sẽ được nhắc gửi phản hồi sau buổi phỏng vấn.",
+                "People you pick are asked to submit feedback after the interview."
+              )}
+            </p>
+            {team.length ? (
+              <div className="flex flex-wrap gap-1.5">
+                {team.map((m) => {
+                  const on = picked.has(String(m.email).toLowerCase());
+                  return (
+                    <button
+                      key={m.email}
+                      type="button"
+                      onClick={() => togglePick(m.email)}
+                      aria-pressed={on}
+                      className={`rounded-full border px-3 py-1 text-[11px] font-bold transition-all ${
+                        on ? "border-purple-300 bg-purple-100 text-purple-900" : "border-line bg-sunken text-muted hover:text-ink"
+                      }`}
+                    >
+                      {on ? "✓ " : ""}
+                      {m.name || m.email}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-[11px] italic text-muted">
+                {tr(lang, "Chưa có thành viên nào trong đội.", "No team members yet.")}
+              </p>
+            )}
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-ink mb-1.5">
-                {t(lang, "Interviewer Name")}
+                {tr(lang, "Người phỏng vấn bên ngoài (không bắt buộc)", "Outside interviewer (optional)")}
               </label>
               <input
                 type="text"

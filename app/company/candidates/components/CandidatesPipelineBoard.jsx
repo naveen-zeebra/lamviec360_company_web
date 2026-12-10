@@ -351,6 +351,13 @@ export default function CandidatesPipelineBoard({
                           </div>
                         )}
 
+                        {(c.feedbackOverdueCount || 0) > 0 && (
+                          <div className="inline-flex items-center gap-1.5 self-start rounded-md border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800">
+                            <Icon name="clock" size={11} className="text-rose-600 shrink-0" />
+                            <span>{lang === "VN" || lang === "VI" ? "Quá hạn phản hồi phỏng vấn" : "Interview feedback overdue"}</span>
+                          </div>
+                        )}
+
                         {/* Interview Rounds & Status Badge (2-3 rounds tracking) */}
                         {(c.stage === "Interview Scheduled" || c.interview) && (
                           <div className="flex items-center justify-between gap-1.5 pt-1 text-[11px] bg-purple-50/70 border border-purple-100 rounded-lg p-2">

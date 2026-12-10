@@ -315,6 +315,15 @@ export default function CandidatesTableView({
                                   {lang === "VN" || lang === "VI" ? `Chờ ${c.daysInStage}d` : `Stalled ${c.daysInStage}d`}
                                 </span>
                               )}
+                              {(c.feedbackOverdueCount || 0) > 0 && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-bold text-rose-800 shrink-0"
+                                  title={lang === "VN" || lang === "VI" ? "Quá hạn phản hồi phỏng vấn" : "Interview feedback overdue"}
+                                >
+                                  <Icon name="clock" size={10} />
+                                  {lang === "VN" || lang === "VI" ? "Phản hồi trễ" : "Feedback due"}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>

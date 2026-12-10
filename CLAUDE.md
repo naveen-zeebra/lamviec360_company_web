@@ -1,14 +1,14 @@
 # LamViec360 Employer / Company Web — CLAUDE.md
 
 This is the employer-side web app.
-- **Stack:** Next.js 15 (App Router), React 18, plain JS (JSX), Tailwind v4, pnpm. Runs on port 3002.
+- **Stack:** Next.js 16.4.6 (App Router, Turbopack), React 19, plain JS (JSX), Tailwind v4, pnpm. Runs on port 3002. Same versions as the jobseeker app.
 - **Backend:** `../lamviec360_backend`, company app on port 8002 at `/api/v1/company`.
 - **Specs:** `../docs/specifications/` (FSD-001, FSD-003, FSD-004).
 - **Bug backlog:** `../docs/architecture/CODEBASE_ANALYSIS.md`.
 
 ## Commands
 - `pnpm dev` / `pnpm start` (port 3002), `pnpm build`.
-- `pnpm lint` does not work: it runs `next lint`, but ESLint is not installed.
+- `pnpm lint` runs `eslint .` (flat config `eslint.config.mjs`, `eslint-config-next`). It currently reports ~60 errors from React Compiler rules (mostly `set-state-in-effect`) in existing code, as in the jobseeker app; the build does not run lint.
 - `Dockerfile` (node:20-alpine). `docker-compose.dev.yml` pulls the `naveenkumar1137/company_lamviec360` image; `docker-compose.local.yml` runs the dev server with a bind mount.
 
 ## Structure
